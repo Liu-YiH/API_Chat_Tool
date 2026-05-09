@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>LLM Chat</title>
+
+    <!-- Markdown 渲染 -->
+    <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/lib/marked.umd.js"></script>
+    <!-- 代码高亮 -->
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/atom-one-dark.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/lib/highlight.min.js"></script>
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: "Microsoft YaHei", sans-serif;
+            display: flex;
+            height: 100vh;
+            background: #1e1e2e;
+            color: #cdd6f4;
+        }
+
+        /* ── 侧边栏 ── */
+        .sidebar {
+            width: 260px;
+            background: #181825;
+            display: flex;
+            flex-direction: column;
+            border-right: 1px solid #313244;
+        }
+        .sidebar-header { padding: 16px 16px 8px; }
+        #new-chat-btn {
+            width: 100%;
+            padding: 10px;
+            background: #89b4fa;
+            color: #1e1e2e;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        #new-chat-btn:hover { background: #74c7ec; }
+        .conversation-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px;
+        }
+        .conv-item {
+            padding: 10px 12px;
+            margin-bottom: 4px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 13px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .conv-item:hover  { background: #313244; }
+        .conv-item.active { background: #45475a; }
+        .conv-item .conv-title {
+            flex: 1;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .conv-item .delete-btn {
+            display: none;
+            background: none;
+            border: none;
+            color: #f38ba8;
+            cursor: pointer;
+            font-size: 14px;
+            padding: 0 2px;
+            flex-shrink: 0;
+        }
+        .conv-item:hover .delete-btn { display: inline; }
+        .sidebar-footer {
+            padding: 10px 16px;
+            border-top: 1px solid #313244;
+        }
+        #memory-btn {
+            width: 100%;
+            padding: 8px;
+            background: #313244;
+            color: #cdd6f4;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        #memory-btn:hover { background: #45475a; }
+
+        /* ── 主聊天区 ── */
+        .main {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        #chat {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        /* ── 消息气泡 ── */
+        .msg-wrapper {
+            display: flex;
+            flex-direction: column;
+        }
+        .msg-wrapper.user { align-items: flex-end; }
+        .msg-wrapper.ai   { align-items: flex-start; }
+
+        .msg {
+            max-width: 72%;
+            padding: 10px 16px;
+            border-radius: 12px;
+            line-height: 1.7;
+            word-break: break-word;
+        }
+        .msg.user {
+            background: #89b4fa;
+            color: #1e1e2e;
+            white-space: pre-wrap;
+        }
+        .msg.ai { background: #313244; }
+
+        /* ── Markdown 样式（AI 气泡内） ── */
+        .msg.ai p            { margin: 0 0 8px; }
+        .msg.ai p:last-child { margin-bottom: 0; }
+        .msg.ai h1,.msg.ai h2,.msg.ai h3 {
+            margin: 12px 0 6px;
+            color: #89b4fa;
+        }
+        .msg.ai ul,.msg.ai ol {
+            padding-left: 20px;
+            margin: 6px 0;
+        }
+        .msg.ai li { margin: 3px 0; }
+        .msg.ai blockquote {
+            border-left: 3px solid #45475a;
+            padding-left: 10px;
+            color: #a6adc8;
+            margin: 8px 0;
+        }
+        .msg.ai table {
+            border-collapse: collapse;
+            margin: 8px 0;
+            font-size: 13px;
+        }
+        .msg.ai th,.msg.ai td {
+            border: 1px solid #45475a;
+            padding: 5px 10px;
+        }
+        .msg.ai th { background: #45475a; }
+
+        /* ── 行内代码 ── */
+        .msg.ai code:not([class]) {
+            background: #1e1e2e;
+            padding: 1px 5px;
+            border-radius: 4px;
+            font-size: 0.88em;
+            font-family: "Consolas", monospace;
+            color: #a6e3a1;
+        }
+
+        /* ── 代码块（highlight.js） ── */
+        .msg.ai pre {
+            position: relative;
+            margin: 10px 0;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .msg.ai pre code {
+            font-size: 13px;
+            font-family: "Consolas", monospace;
+        }
+        /* 代码块右上角语言标签 + 复制按钮 */
+        .code-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #1a1a2e;
+            padding: 4px 12px;
+            font-size: 12px;
+            color: #6c7086;
+        }
+        .copy-code-btn {
+            background: none;
+            border: none;
+            color: #89b4fa;
+            cursor: pointer;
+            font-size: 12px;
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+        .copy-code-btn:hover { background: #313244; }
+
+        /* ── 气泡下方工具栏 ── */
+        .msg-toolbar {
+            display: flex;
+            gap: 6px;
+            margin-top: 4px;
+            opacity: 0;
+            transition: opacity 0.15s;
+        }
+        .msg-wrapper:hover .msg-toolbar { opacity: 1; }
+        .toolbar-btn {
+            background: none;
+            border: 1px solid #45475a;
+            color: #a6adc8;
+            border-radius: 5px;
+            padding: 3px 9px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .toolbar-btn:hover { background: #313244; color: #cdd6f4; }
+        .toolbar-btn.danger:hover { border-color: #f38ba8; color: #f38ba8; }
+
+        /* ── 思考过程 ── */
+        .reasoning-block {
+            margin-bottom: 8px;
+            font-size: 0.85em;
+            color: #a6adc8;
+        }
+        .reasoning-block summary {
+            cursor: pointer;
+            color: #89b4fa;
+            user-select: none;
+        }
+        .reasoning-content {
+            padding: 6px 0;
+            white-space: pre-wrap;
+        }
+
+        /* ── 输入栏 ── */
+        .input-bar {
+            display: flex;
+            padding: 12px 20px;
+            background: #181825;
+            gap: 8px;
+            border-top: 1px solid #313244;
+            align-items: flex-end;
+        }
+        #input {
+            flex: 1;
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid #45475a;
+            background: #313244;
+            color: #cdd6f4;
+            font-size: 14px;
+            resize: none;
+        }
+        #input:focus { outline: none; border-color: #89b4fa; }
+        #send-btn {
+            padding: 10px 20px;
+            background: #89b4fa;
+            color: #1e1e2e;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            white-space: nowrap;
+        }
+        #send-btn:hover  { background: #74c7ec; }
+        #send-btn.abort  { background: #f38ba8; color: #1e1e2e; }
+        #send-btn.abort:hover { background: #eba0ac; }
+
+        /* ══════════════════════════════════════════
+           记忆 / 参数面板（Modal）
+        ══════════════════════════════════════════ */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.6);
+            z-index: 100;
+            align-items: center;
+            justify-content: center;
+        }
+        .modal-overlay.active { display: flex; }
+        .memory-panel {
+            background: #1e1e2e;
+            border: 1px solid #45475a;
+            border-radius: 12px;
+            width: 580px;
+            max-width: 90vw;
+            max-height: 80vh;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+        }
+        .memory-panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 16px 20px;
+            border-bottom: 1px solid #313244;
+        }
+        .memory-panel-header h3 {
+            font-size: 15px;
+            color: #89b4fa;
+        }
+        .memory-close-btn {
+            background: none;
+            border: none;
+            color: #a6adc8;
+            font-size: 18px;
+            cursor: pointer;
+        }
+        .memory-close-btn:hover { color: #f38ba8; }
+        .memory-tabs {
+            display: flex;
+            padding: 12px 20px 0;
+            gap: 4px;
+        }
+        .memory-tab {
+            padding: 7px 18px;
+            border-radius: 8px 8px 0 0;
+            border: 1px solid transparent;
+            border-bottom: none;
+            background: none;
+            color: #a6adc8;
+            cursor: pointer;
+            font-size: 13px;
+        }
+        .memory-tab.active {
+            background: #313244;
+            border-color: #45475a;
+            color: #cdd6f4;
+        }
+        .memory-tab:not(.active):hover { color: #cdd6f4; }
+        .memory-tab-content {
+            flex: 1;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            padding: 0 20px 16px;
+            background: #313244;
+            border-radius: 0 8px 0 0;
+            margin: 0 20px;
+            border: 1px solid #45475a;
+        }
+        .memory-tab-pane {
+            display: none;
+            flex-direction: column;
+            flex: 1;
+            overflow: hidden;
+        }
+        .memory-tab-pane.active { display: flex; }
+        .memory-tab-desc {
+            font-size: 12px;
+            color: #6c7086;
+            padding: 10px 0 8px;
+            line-height: 1.5;
+        }
+        .memory-textarea {
+            flex: 1;
+            min-height: 200px;
+            max-height: 340px;
+            background: #1e1e2e;
+            border: 1px solid #45475a;
+            border-radius: 8px;
+            color: #cdd6f4;
+            font-size: 13px;
+            line-height: 1.6;
+            padding: 10px 12px;
+            resize: vertical;
+            font-family: inherit;
+        }
+        .memory-textarea:focus { outline: none; border-color: #89b4fa; }
+        .memory-textarea::placeholder { color: #585b70; }
+        .memory-panel-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 20px;
+            border-top: 1px solid #313244;
+        }
+        .memory-status { font-size: 12px; color: #a6e3a1; min-height: 18px; }
+        .memory-status.error { color: #f38ba8; }
+        .memory-actions { display: flex; gap: 8px; }
+        .btn-secondary {
+            padding: 7px 16px;
+            background: #313244;
+            color: #cdd6f4;
+            border: 1px solid #45475a;
+            border-radius: 7px;
+            cursor: pointer;
+            font-size: 13px;
+        }
+        .btn-secondary:hover { background: #45475a; }
+        .btn-primary {
+            padding: 7px 18px;
+            background: #89b4fa;
+            color: #1e1e2e;
+            border: none;
+            border-radius: 7px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: bold;
+        }
+        .btn-primary:hover { background: #74c7ec; }
+
+        /* ── 参数面板 ── */
+        .params-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            padding: 10px 0 6px;
+            flex: 1;
+            overflow-y: auto;
+        }
+        .param-row {
+            display: grid;
+            grid-template-columns: 180px 1fr 48px;
+            align-items: center;
+            gap: 10px;
+        }
+        .param-label { display: flex; flex-direction: column; gap: 2px; }
+        .param-label span:first-child { font-size: 13px; color: #cdd6f4; }
+        .param-hint { font-size: 11px !important; color: #6c7086 !important; line-height: 1.3; }
+        input[type="range"] {
+            -webkit-appearance: none;
+            height: 4px;
+            border-radius: 2px;
+            background: #45475a;
+            outline: none;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #89b4fa;
+            cursor: pointer;
+        }
+        .param-value {
+            font-size: 12px;
+            color: #89b4fa;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+        .btn-reset-params {
+            margin-top: 8px;
+            align-self: flex-start;
+            padding: 5px 12px;
+            background: none;
+            border: 1px solid #45475a;
+            border-radius: 6px;
+            color: #a6adc8;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .btn-reset-params:hover { border-color: #89b4fa; color: #89b4fa; }
+    </style>
+</head>
+<body>
+
+<!-- 侧边栏 -->
+<div class="sidebar">
+    <div class="sidebar-header">
+        <button id="new-chat-btn">+ 新建对话</button>
+    </div>
+    <div class="conversation-list" id="conv-list"></div>
+    <div class="sidebar-footer">
+        <button id="memory-btn">🧠 查看 / 编辑记忆</button>
+    </div>
+</div>
+
+<!-- 主聊天区 -->
+<div class="main">
+    <div id="chat"></div>
+    <div class="input-bar">
+        <textarea id="input" rows="1"
+            placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+        <button id="send-btn" onclick="handleSendBtn()">发送</button>
+    </div>
+</div>
+
+<!-- 记忆面板 -->
+<div class="modal-overlay" id="memory-overlay">
+    <div class="memory-panel">
+        <div class="memory-panel-header">
+            <h3>🧠 对话记忆 & 模型参数</h3>
+            <button class="memory-close-btn" id="memory-close-btn">✕</button>
+        </div>
+        <div class="memory-tabs">
+            <button class="memory-tab active" data-tab="system">📌 永久层</button>
+            <button class="memory-tab" data-tab="summary">🗂 摘要层</button>
+            <button class="memory-tab" data-tab="params">⚙️ 模型参数</button>
+        </div>
+        <div class="memory-tab-content">
+            <!-- 永久层 -->
+            <div class="memory-tab-pane active" id="tab-system">
+                <div class="memory-tab-desc">
+                    全局生效，对所有对话有效。设定 AI 角色、行为规范、用户偏好等。
+                </div>
+                <textarea class="memory-textarea" id="system-prompt-input"
+                    placeholder="例如：你是一个专业的编程助手，回答时请尽量简洁。"></textarea>
+            </div>
+            <!-- 摘要层 -->
+            <div class="memory-tab-pane" id="tab-summary">
+                <div class="memory-tab-desc">
+                    当前对话的长期记忆摘要。你可以手动修正或补充，仅对当前对话有效。
+                </div>
+                <textarea class="memory-textarea" id="summary-input"
+                    placeholder="当前对话暂无摘要。"></textarea>
+            </div>
+            <!-- 参数层 -->
+            <div class="memory-tab-pane" id="tab-params">
+                <div class="memory-tab-desc">
+                    调整模型推理参数，下一次发送即生效。
+                </div>
+                <div class="params-grid">
+                    <div class="param-row">
+                        <div class="param-label">
+                            <span>Temperature</span>
+                            <span class="param-hint">随机性（0=严谨，2=发散）</span>
+                        </div>
+                        <input type="range" id="param-temperature" min="0" max="2" step="0.05" value="1.0">
+                        <span class="param-value" id="val-temperature">1.00</span>
+                    </div>
+                    <div class="param-row">
+                        <div class="param-label">
+                            <span>Top P</span>
+                            <span class="param-hint">核采样，建议与Temperature二选一调整</span>
+                        </div>
+                        <input type="range" id="param-top_p" min="0" max="1" step="0.05" value="1.0">
+                        <span class="param-value" id="val-top_p">1.00</span>
+                    </div>
+                    <div class="param-row">
+                        <div class="param-label">
+                            <span>Frequency Penalty</span>
+                            <span class="param-hint">减少重复用词（-2 ~ 2）</span>
+                        </div>
+                        <input type="range" id="param-frequency_penalty" min="-2" max="2" step="0.05" value="0">
+                        <span class="param-value" id="val-frequency_penalty">0.00</span>
+                    </div>
+                    <div class="param-row">
+                        <div class="param-label">
+                            <span>Presence Penalty</span>
+                            <span class="param-hint">鼓励新话题（-2 ~ 2）</span>
+                        </div>
+                        <input type="range" id="param-presence_penalty" min="-2" max="2" step="0.05" value="0">
+                        <span class="param-value" id="val-presence_penalty">0.00</span>
+                    </div>
+                    <div class="param-row">
+                        <div class="param-label">
+                            <span>Max Tokens</span>
+                            <span class="param-hint">单次回复最大长度（0 = 不限制）</span>
+                        </div>
+                        <input type="range" id="param-max_tokens" min="0" max="8192" step="64" value="4096">
+                        <span class="param-value" id="val-max_tokens">4096</span>
+                    </div>
+                </div>
+                <button class="btn-reset-params" id="reset-params-btn">↺ 恢复默认值</button>
+            </div>
+        </div>
+        <div class="memory-panel-footer">
+            <span class="memory-status" id="memory-status"></span>
+            <div class="memory-actions">
+                <button class="btn-secondary" id="memory-cancel-btn">取消</button>
+                <button class="btn-primary"   id="memory-save-btn">保存并应用</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Markdown 渲染 -->
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+<!-- 代码高亮 -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/atom-one-dark.min.css">
+
+
+<script src="renderer.js"></script>
+
+
+</body>
+</html>
